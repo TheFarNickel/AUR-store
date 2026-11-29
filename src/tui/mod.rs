@@ -415,6 +415,16 @@ fn handle_key(
                 runner.cancel_current();
             }
         }
+        KeyCode::Char('f') => {
+            let _ = std::process::Command::new("xdg-open")
+                .arg("https://github.com/whilnew/flatstore")
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .spawn();
+            state.status_notice =
+                Some("Opened https://github.com/whilnew/flatstore in browser".into());
+        }
         _ => {}
     }
 

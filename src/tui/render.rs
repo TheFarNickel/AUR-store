@@ -539,10 +539,22 @@ fn draw_detail_pane(frame: &mut Frame, state: &TuiState, icons: &mut TuiIconCach
     let inner = block.inner(area);
     frame.render_widget(block, area);
 
-    let sections = Layout::default()
-        .direction(Direction::Vertical)
-        .constraints([Constraint::Length(4), Constraint::Min(1)])
-        .split(inner);
+    let show_promo = inner.height >= 14;
+    let sections = if show_promo {
+        Layout::default()
+            .direction(Direction::Vertical)
+            .constraints([
+                Constraint::Length(4),
+                Constraint::Min(1),
+                Constraint::Length(4),
+            ])
+            .split(inner)
+    } else {
+        Layout::default()
+            .direction(Direction::Vertical)
+            .constraints([Constraint::Length(4), Constraint::Min(1)])
+            .split(inner)
+    };
 
     let header_cols = Layout::default()
         .direction(Direction::Horizontal)
@@ -671,6 +683,52 @@ fn draw_detail_pane(frame: &mut Frame, state: &TuiState, icons: &mut TuiIconCach
         .wrap(Wrap { trim: false })
         .scroll((state.detail_scroll, 0));
     frame.render_widget(p, sections[1]);
+
+    if show_promo {
+        draw_flatstore_promo(frame, icons, sections[2]);
+    }
+}
+
+fn draw_flatstore_promo(frame: &mut Frame, icons: &mut TuiIconCache, area: Rect) {
+    let block = Block::default()
+        .borders(Borders::ALL)
+        .border_style(Style::default().fg(Color::Rgb(65, 72, 85)));
+    let inner = block.inner(area);
+    frame.render_widget(block, area);
+
+    let cols = Layout::default()
+        .direction(Direction::Horizontal)
+        .constraints([Constraint::Length(6), Constraint::Min(10)])
+        .split(inner);
+
+    let icon_rect = Rect::new(cols[0].x + 1, cols[0].y, 4, 2);
+    if let Some(proto) = icons.flatstore_protocol() {
+        frame.render_stateful_widget(StatefulImage::default(), icon_rect, proto);
+    }
+
+    let text = Paragraph::new(vec![
+        Line::from(vec![
+            Span::styled(
+                "Enjoy this store? Consider installing ",
+                Style::default().fg(Color::Gray),
+            ),
+            Span::styled(
+                "Flatstore",
+                Style::default()
+                    .fg(Color::Yellow)
+                    .add_modifier(Modifier::BOLD),
+            ),
+            Span::styled(" too!", Style::default().fg(Color::Gray)),
+        ]),
+        Line::from(vec![
+            Span::styled("[f] ", Style::default().fg(Color::Cyan)),
+            Span::styled(
+                "https://github.com/whilnew/flatstore",
+                Style::default().fg(Color::DarkGray),
+            ),
+        ]),
+    ]);
+    frame.render_widget(text, cols[1]);
 }
 
 fn draw_logs(frame: &mut Frame, state: &TuiState, area: Rect) {

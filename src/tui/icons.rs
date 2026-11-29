@@ -5,12 +5,15 @@ use image::{DynamicImage, RgbaImage};
 use ratatui_image::picker::{Picker, ProtocolType};
 use ratatui_image::protocol::StatefulProtocol;
 
+const FLATSTORE_ICON_BYTES: &[u8] = include_bytes!("../../assets/flatstore-icon.png");
+
 pub struct TuiIconCache {
     picker: Picker,
     icon_paths: HashMap<String, PathBuf>,
     desktop_icons: HashMap<String, String>,
     list_cache: HashMap<String, Option<StatefulProtocol>>,
     detail_cache: HashMap<String, Option<StatefulProtocol>>,
+    flatstore_proto: Option<Option<StatefulProtocol>>,
 }
 
 impl TuiIconCache {
@@ -22,7 +25,18 @@ impl TuiIconCache {
             desktop_icons: build_desktop_icon_map(),
             list_cache: HashMap::new(),
             detail_cache: HashMap::new(),
+            flatstore_proto: None,
         }
+    }
+
+    pub fn flatstore_protocol(&mut self) -> Option<&mut StatefulProtocol> {
+        if self.flatstore_proto.is_none() {
+            let proto = image::load_from_memory(FLATSTORE_ICON_BYTES)
+                .ok()
+                .map(|img| self.picker.new_resize_protocol(img.thumbnail(64, 64)));
+            self.flatstore_proto = Some(proto);
+        }
+        self.flatstore_proto.as_mut().and_then(|o| o.as_mut())
     }
 
     pub fn protocol_name(&self) -> &'static str {
