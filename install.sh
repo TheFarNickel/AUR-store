@@ -1,10 +1,28 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-cd "$SCRIPT_DIR"
-
 MODE="${1:-all}"
+REPO_URL="https://github.com/TheFarNickel/AUR-store.git"
+TMP_DIR=""
+
+cleanup() {
+    if [ -n "$TMP_DIR" ] && [ -d "$TMP_DIR" ]; then
+        rm -rf "$TMP_DIR"
+    fi
+}
+trap cleanup EXIT
+
+if [ -f "./Cargo.toml" ] && [ -d "./packaging" ]; then
+    WORK_DIR="$(pwd)"
+elif [ -n "${BASH_SOURCE[0]:-}" ] && [ -f "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/Cargo.toml" ]; then
+    WORK_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+else
+    TMP_DIR="$(mktemp -d)"
+    git clone --depth 1 "$REPO_URL" "$TMP_DIR/AUR-store"
+    WORK_DIR="$TMP_DIR/AUR-store"
+fi
+
+cd "$WORK_DIR"
 
 install_icon() {
     if [ -f "assets/aur-store.png" ]; then
@@ -55,7 +73,7 @@ case "$MODE" in
         echo "Installed aur-store (GUI) and aur-store-tui (TUI) to ~/.local/bin and ~/.local/share/applications."
         ;;
     *)
-        echo "Usage: ./install.sh [all|gui|tui]"
+        echo "Usage: install.sh [all|gui|tui]"
         exit 1
         ;;
 esac
