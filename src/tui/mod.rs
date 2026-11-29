@@ -439,6 +439,11 @@ fn handle_key(
         KeyCode::Char('o') => {
             state.show_settings = !state.show_settings;
         }
+        KeyCode::Char('b') => {
+            if state.config.layout == crate::config::LayoutMode::Sidebar {
+                state.show_sidebar = !state.show_sidebar;
+            }
+        }
         KeyCode::Char('c') => {
             if state.task_running {
                 runner.cancel_current();

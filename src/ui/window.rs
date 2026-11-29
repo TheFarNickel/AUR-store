@@ -196,6 +196,12 @@ pub fn build_window(app: &adw::Application) {
     cat_heading.set_xalign(0.0);
     sidebar.append(&cat_heading);
 
+    let sidebar_toggle_btn = gtk4::ToggleButton::new();
+    sidebar_toggle_btn.set_icon_name("sidebar-show-symbolic");
+    sidebar_toggle_btn.set_tooltip_text(Some("Toggle sidebar"));
+    sidebar_toggle_btn.set_active(false);
+    sidebar_toggle_btn.set_visible(!is_top_tabs);
+
     let cat_list = gtk4::Box::new(gtk4::Orientation::Vertical, 3);
     let mut first_cat: Option<gtk4::ToggleButton> = None;
     for &cat in Category::ALL {
@@ -209,6 +215,7 @@ pub fn build_window(app: &adw::Application) {
         let sp = search_page.clone();
         let vs = view_stack.clone();
         let ns = nav_search.clone();
+        let stb = sidebar_toggle_btn.clone();
         btn.connect_toggled(move |b| {
             if b.is_active() {
                 vs.set_visible_child_name("search");
@@ -216,6 +223,7 @@ pub fn build_window(app: &adw::Application) {
                     ns.set_active(true);
                 }
                 sp.select_category(cat);
+                stb.set_active(false);
             }
         });
         cat_list.append(&btn);
@@ -256,33 +264,9 @@ pub fn build_window(app: &adw::Application) {
 
     let sidebar_wrap = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
     sidebar_wrap.add_css_class("sidebar-pane");
+    sidebar_wrap.set_hexpand(false);
+    sidebar_wrap.set_width_request(240);
     sidebar_wrap.append(&sidebar);
-    sidebar_wrap.set_visible(initial_config.layout == LayoutMode::Sidebar);
-
-    {
-        let vs = view_stack.clone();
-        nav_search.connect_toggled(move |b| {
-            if b.is_active() {
-                vs.set_visible_child_name("search");
-            }
-        });
-    }
-    {
-        let vs = view_stack.clone();
-        nav_installed.connect_toggled(move |b| {
-            if b.is_active() {
-                vs.set_visible_child_name("installed");
-            }
-        });
-    }
-    {
-        let vs = view_stack.clone();
-        nav_updates.connect_toggled(move |b| {
-            if b.is_active() {
-                vs.set_visible_child_name("updates");
-            }
-        });
-    }
 
     let switcher = adw::ViewSwitcher::builder()
         .stack(&view_stack)
@@ -297,6 +281,7 @@ pub fn build_window(app: &adw::Application) {
     header_settings_btn.set_tooltip_text(Some("Settings"));
 
     let header = adw::HeaderBar::new();
+    header.pack_start(&sidebar_toggle_btn);
     header.set_title_widget(Some(&header_title_stack));
     header.pack_end(&header_settings_btn);
 
@@ -307,11 +292,53 @@ pub fn build_window(app: &adw::Application) {
     content_col.append(&view_stack);
     content_col.append(task_drawer.widget());
 
-    let root_row = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
-    root_row.append(&sidebar_wrap);
-    root_row.append(&content_col);
+    let split_view = adw::OverlaySplitView::builder()
+        .collapsed(true)
+        .show_sidebar(false)
+        .min_sidebar_width(240.0)
+        .max_sidebar_width(260.0)
+        .sidebar(&sidebar_wrap)
+        .content(&content_col)
+        .build();
 
-    toast_overlay.set_child(Some(&root_row));
+    sidebar_toggle_btn
+        .bind_property("active", &split_view, "show-sidebar")
+        .bidirectional()
+        .sync_create()
+        .build();
+
+    {
+        let vs = view_stack.clone();
+        let sv = split_view.clone();
+        nav_search.connect_toggled(move |b| {
+            if b.is_active() {
+                vs.set_visible_child_name("search");
+                sv.set_show_sidebar(false);
+            }
+        });
+    }
+    {
+        let vs = view_stack.clone();
+        let sv = split_view.clone();
+        nav_installed.connect_toggled(move |b| {
+            if b.is_active() {
+                vs.set_visible_child_name("installed");
+                sv.set_show_sidebar(false);
+            }
+        });
+    }
+    {
+        let vs = view_stack.clone();
+        let sv = split_view.clone();
+        nav_updates.connect_toggled(move |b| {
+            if b.is_active() {
+                vs.set_visible_child_name("updates");
+                sv.set_show_sidebar(false);
+            }
+        });
+    }
+
+    toast_overlay.set_child(Some(&split_view));
 
     let toolbar_view = adw::ToolbarView::new();
     toolbar_view.add_top_bar(&header);
@@ -321,13 +348,14 @@ pub fn build_window(app: &adw::Application) {
         .application(app)
         .title("AUR Store")
         .icon_name("aur-store")
-        .default_width(1200)
-        .default_height(760)
+        .default_width(1160)
+        .default_height(740)
         .content(&toolbar_view)
         .build();
 
     let on_config_changed: Rc<dyn Fn(&AppConfig)> = {
-        let sidebar_wrap_c = sidebar_wrap.clone();
+        let split_view_c = split_view.clone();
+        let sidebar_btn_c = sidebar_toggle_btn.clone();
         let switcher_c = switcher.clone();
         let search_c = search_page.clone();
         let installed_c = installed_page.clone();
@@ -336,7 +364,10 @@ pub fn build_window(app: &adw::Application) {
         Rc::new(move |cfg: &AppConfig| {
             apply_theme(cfg.theme);
             let use_sidebar = cfg.layout == LayoutMode::Sidebar;
-            sidebar_wrap_c.set_visible(use_sidebar);
+            sidebar_btn_c.set_visible(use_sidebar);
+            if !use_sidebar {
+                split_view_c.set_show_sidebar(false);
+            }
             switcher_c.set_visible(!use_sidebar);
             search_c.set_inline_categories_visible(!use_sidebar);
             search_c.set_show_promo(cfg.show_promo);
@@ -361,7 +392,9 @@ pub fn build_window(app: &adw::Application) {
         let win_c = window.clone();
         let cfg_c = Rc::clone(&config);
         let cb_c = Rc::clone(&on_config_changed);
+        let sv_c = split_view.clone();
         sidebar_settings_btn.connect_clicked(move |_| {
+            sv_c.set_show_sidebar(false);
             show_settings_dialog(&win_c, Rc::clone(&cfg_c), Rc::clone(&cb_c));
         });
     }

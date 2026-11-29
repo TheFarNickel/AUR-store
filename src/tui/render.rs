@@ -39,7 +39,7 @@ pub fn draw(frame: &mut Frame, state: &TuiState, icons: &mut TuiIconCache) {
     let body_area = chunks[idx];
     idx += 1;
 
-    if use_sidebar {
+    if use_sidebar && state.show_sidebar {
         let cols = Layout::default()
             .direction(Direction::Horizontal)
             .constraints([Constraint::Length(23), Constraint::Min(20)])
@@ -47,7 +47,7 @@ pub fn draw(frame: &mut Frame, state: &TuiState, icons: &mut TuiIconCache) {
         draw_sidebar(frame, state, icons.protocol_name(), cols[0]);
         draw_active_tab(frame, state, icons, cols[1], false);
     } else {
-        draw_active_tab(frame, state, icons, body_area, true);
+        draw_active_tab(frame, state, icons, body_area, !use_sidebar);
     }
 
     if state.show_logs {
@@ -907,7 +907,7 @@ fn draw_footer(frame: &mut Frame, state: &TuiState, area: Rect) {
     } else if state.input_mode == InputMode::Editing {
         " [Enter] Apply   [Esc] Done typing   [Backspace] Delete ".to_string()
     } else {
-        " [1/2/3] Tabs  [/] Search  [j/k] Move  [s] Source  [Tab] Category  [i] Install/Rm  [p] PKGBUILD  [o] Settings  [l] Logs  [q] Quit ".to_string()
+        " [b] Sidebar  [1/2/3] Tabs  [/] Search  [j/k] Move  [s] Source  [Tab] Category  [i] Install/Rm  [p] PKGBUILD  [o] Settings  [l] Logs  [q] Quit ".to_string()
     };
 
     let style = if state.status_notice.is_some() {

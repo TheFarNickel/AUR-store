@@ -102,6 +102,7 @@ pub struct TuiState {
 
     pub status_notice: Option<String>,
     pub config: AppConfig,
+    pub show_sidebar: bool,
     pub show_settings: bool,
     pub settings_selected: usize,
 }
@@ -156,6 +157,7 @@ impl TuiState {
             logs: Vec::new(),
             status_notice: None,
             config,
+            show_sidebar: false,
             show_settings: false,
             settings_selected: 0,
         }
