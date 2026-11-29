@@ -1,0 +1,32 @@
+pkgname=aur-store
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="Lightweight Rust GUI (GTK4/Libadwaita) and TUI (Ratatui) App Store for Arch Linux & AUR"
+arch=('x86_64' 'aarch64')
+url="https://github.com/TheFarNickel/AUR-store"
+license=('MIT')
+depends=('gtk4' 'libadwaita' 'pacman' 'polkit')
+optdepends=('paru: AUR helper for installing/updating AUR packages'
+            'yay: alternative AUR helper')
+makedepends=('cargo' 'git')
+
+build() {
+    cd "$startdir/.."
+    export RUSTUP_TOOLCHAIN=stable
+    export CARGO_TARGET_DIR=target
+    cargo build --frozen --release --bins
+}
+
+package() {
+    cd "$startdir/.."
+    install -Dm755 "target/release/aur-store" "$pkgdir/usr/bin/aur-store"
+    install -Dm755 "target/release/aur-store-tui" "$pkgdir/usr/bin/aur-store-tui"
+    install -Dm644 "packaging/aur-store.desktop" "$pkgdir/usr/share/applications/aur-store.desktop"
+    install -Dm644 "packaging/aur-store-tui.desktop" "$pkgdir/usr/share/applications/aur-store-tui.desktop"
+    if [ -f "assets/aur-store.png" ]; then
+        install -Dm644 "assets/aur-store.png" "$pkgdir/usr/share/icons/hicolor/256x256/apps/aur-store.png"
+    fi
+    if [ -f "assets/aur-store.svg" ]; then
+        install -Dm644 "assets/aur-store.svg" "$pkgdir/usr/share/icons/hicolor/scalable/apps/aur-store.svg"
+    fi
+}

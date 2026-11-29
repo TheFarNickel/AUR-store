@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=AUR Store
+GenericName=Package Manager
+Comment=Lightweight GTK4 App Store for Arch Linux Official Repos and AUR
+Exec=aur-store
+Icon=aur-store
+Terminal=false
+Categories=System;PackageManager;
+Keywords=arch;aur;pacman;store;package;
+StartupWMClass=io.github.aur_store.App

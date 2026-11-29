@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=AUR Store (TUI)
+GenericName=Terminal Package Manager
+Comment=Lightweight Ratatui TUI App Store for Arch Linux Official Repos and AUR
+Exec=aur-store-tui
+Icon=aur-store
+Terminal=true
+Categories=System;PackageManager;ConsoleOnly;
+Keywords=arch;aur;pacman;store;tui;terminal;
