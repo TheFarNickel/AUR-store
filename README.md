@@ -51,3 +51,7 @@ sudo pacman -U aur-store-tui-*.pkg.tar.zst
 | `p` | Toggle AUR `PKGBUILD` preview (`J`/`K` to scroll) |
 | `l` / `c` | Toggle task log drawer / Cancel running task |
 | `q` | Quit |
+
+## Also Check Out
+
+Enjoy this store? Consider installing [Flatstore](https://github.com/whilnew/flatstore) too — a fast and lightweight Flatpak application store for Linux!

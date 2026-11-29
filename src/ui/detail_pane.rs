@@ -14,6 +14,9 @@ use crate::model::{PackageDetail, PackageSummary, TaskKind};
 use crate::ui::icons::build_package_icon;
 use crate::ui::runtime;
 
+const FLATSTORE_URL: &str = "https://github.com/whilnew/flatstore";
+const FLATSTORE_ICON_BYTES: &[u8] = include_bytes!("../../assets/flatstore-icon.png");
+
 #[derive(Clone)]
 pub struct DetailPane {
     stack: gtk4::Stack,
@@ -35,10 +38,12 @@ impl DetailPane {
         stack.set_hexpand(true);
         stack.set_vexpand(true);
 
+        let promo = build_flatstore_promo();
         let empty = adw::StatusPage::builder()
             .icon_name("system-software-install-symbolic")
             .title("Select a Package")
             .description("Choose a package from the list to inspect metadata, dependencies, or its PKGBUILD.")
+            .child(&promo)
             .build();
         stack.add_named(&empty, Some("empty"));
 
@@ -396,4 +401,67 @@ fn add_url_row(group: &adw::PreferencesGroup, title: &str, url: &str) {
 
     row.add_suffix(&open_btn);
     group.add(&row);
+}
+
+fn build_flatstore_promo() -> adw::Clamp {
+    let row = gtk4::Box::new(gtk4::Orientation::Horizontal, 12);
+    row.set_valign(gtk4::Align::Center);
+
+    let icon_widget: gtk4::Widget =
+        match gtk4::gdk::Texture::from_bytes(&glib::Bytes::from_static(FLATSTORE_ICON_BYTES)) {
+            Ok(tex) => {
+                let img = gtk4::Image::from_paintable(Some(&tex));
+                img.set_pixel_size(40);
+                img.set_valign(gtk4::Align::Center);
+                img.upcast()
+            }
+            Err(_) => {
+                let img = gtk4::Image::from_icon_name("system-software-install-symbolic");
+                img.set_pixel_size(36);
+                img.upcast()
+            }
+        };
+
+    let text_col = gtk4::Box::new(gtk4::Orientation::Vertical, 2);
+    text_col.set_hexpand(true);
+
+    let title = gtk4::Label::new(Some("Enjoy this store? Consider installing Flatstore too!"));
+    title.add_css_class("heading");
+    title.set_xalign(0.0);
+    title.set_wrap(true);
+
+    let subtitle = gtk4::Label::new(Some("Lightweight Flatpak store for Linux • github.com/whilnew/flatstore"));
+    subtitle.add_css_class("dim-label");
+    subtitle.add_css_class("caption");
+    subtitle.set_xalign(0.0);
+    subtitle.set_wrap(true);
+
+    text_col.append(&title);
+    text_col.append(&subtitle);
+
+    let ext_icon = gtk4::Image::from_icon_name("external-link-symbolic");
+    ext_icon.add_css_class("dim-label");
+    ext_icon.set_valign(gtk4::Align::Center);
+
+    row.append(&icon_widget);
+    row.append(&text_col);
+    row.append(&ext_icon);
+
+    let btn = gtk4::Button::builder().child(&row).build();
+    btn.add_css_class("promo-card");
+    btn.set_tooltip_text(Some(FLATSTORE_URL));
+    btn.connect_clicked(|b| {
+        let win = b.root().and_downcast::<gtk4::Window>();
+        gtk4::UriLauncher::new(FLATSTORE_URL).launch(
+            win.as_ref(),
+            gtk4::gio::Cancellable::NONE,
+            |_| {},
+        );
+    });
+
+    adw::Clamp::builder()
+        .maximum_size(440)
+        .margin_top(24)
+        .child(&btn)
+        .build()
 }

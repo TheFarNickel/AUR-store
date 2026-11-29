@@ -434,9 +434,24 @@ fn draw_detail_pane(frame: &mut Frame, state: &TuiState, area: Rect) {
     }
 
     let Some(ref detail) = state.detail else {
-        let p = Paragraph::new("Select a package to inspect metadata, dependencies, or PKGBUILD.")
+        let empty_lines = vec![
+            Line::from(Span::styled(
+                "Select a package to inspect metadata, dependencies, or PKGBUILD.",
+                Style::default().fg(Color::DarkGray),
+            )),
+            Line::from(""),
+            Line::from(Span::styled(
+                "Enjoy this store? Consider installing Flatstore too!",
+                Style::default().fg(Color::Cyan),
+            )),
+            Line::from(Span::styled(
+                "https://github.com/whilnew/flatstore",
+                Style::default().fg(Color::DarkGray),
+            )),
+        ];
+        let p = Paragraph::new(empty_lines)
             .block(block)
-            .style(Style::default().fg(Color::DarkGray));
+            .wrap(Wrap { trim: false });
         frame.render_widget(p, area);
         return;
     };
