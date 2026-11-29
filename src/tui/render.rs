@@ -3,12 +3,14 @@ use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, List, ListItem, ListState, Paragraph, Tabs, Wrap};
 use ratatui::Frame;
+use ratatui_image::StatefulImage;
 
 use crate::backend::featured::Category;
 use crate::model::{InstalledFilter, PackageSummary, SourceFilter};
+use crate::tui::icons::TuiIconCache;
 use crate::tui::state::{ActiveTab, InputMode, TuiState};
 
-pub fn draw(frame: &mut Frame, state: &TuiState) {
+pub fn draw(frame: &mut Frame, state: &TuiState, icons: &mut TuiIconCache) {
     let main_constraints = if state.show_logs {
         vec![
             Constraint::Length(3),
@@ -29,11 +31,11 @@ pub fn draw(frame: &mut Frame, state: &TuiState) {
         .constraints(main_constraints)
         .split(frame.area());
 
-    draw_header(frame, state, chunks[0]);
+    draw_header(frame, state, icons.protocol_name(), chunks[0]);
 
     match state.tab {
-        ActiveTab::Search => draw_search_tab(frame, state, chunks[1]),
-        ActiveTab::Installed => draw_installed_tab(frame, state, chunks[1]),
+        ActiveTab::Search => draw_search_tab(frame, state, icons, chunks[1]),
+        ActiveTab::Installed => draw_installed_tab(frame, state, icons, chunks[1]),
         ActiveTab::Updates => draw_updates_tab(frame, state, chunks[1]),
     }
 
@@ -45,7 +47,7 @@ pub fn draw(frame: &mut Frame, state: &TuiState) {
     }
 }
 
-fn draw_header(frame: &mut Frame, state: &TuiState, area: Rect) {
+fn draw_header(frame: &mut Frame, state: &TuiState, proto_name: &str, area: Rect) {
     let updates_label = if state.updates.is_empty() {
         " [3] Updates ".to_string()
     } else {
@@ -66,7 +68,7 @@ fn draw_header(frame: &mut Frame, state: &TuiState, area: Rect) {
         .block(
             Block::default()
                 .borders(Borders::ALL)
-                .title(" AUR Store TUI ")
+                .title(format!(" AUR Store TUI ({proto_name}) "))
                 .border_style(Style::default().fg(Color::DarkGray)),
         )
         .select(selected)
@@ -80,7 +82,7 @@ fn draw_header(frame: &mut Frame, state: &TuiState, area: Rect) {
     frame.render_widget(tabs, area);
 }
 
-fn draw_search_tab(frame: &mut Frame, state: &TuiState, area: Rect) {
+fn draw_search_tab(frame: &mut Frame, state: &TuiState, icons: &mut TuiIconCache, area: Rect) {
     let cols = Layout::default()
         .direction(Direction::Horizontal)
         .constraints([Constraint::Percentage(46), Constraint::Percentage(54)])
@@ -180,13 +182,14 @@ fn draw_search_tab(frame: &mut Frame, state: &TuiState, area: Rect) {
         state.search_selected,
         state.loading_search,
         title,
+        icons,
         list_area,
     );
 
-    draw_detail_pane(frame, state, cols[1]);
+    draw_detail_pane(frame, state, icons, cols[1]);
 }
 
-fn draw_installed_tab(frame: &mut Frame, state: &TuiState, area: Rect) {
+fn draw_installed_tab(frame: &mut Frame, state: &TuiState, icons: &mut TuiIconCache, area: Rect) {
     let cols = Layout::default()
         .direction(Direction::Horizontal)
         .constraints([Constraint::Percentage(46), Constraint::Percentage(54)])
@@ -250,10 +253,11 @@ fn draw_installed_tab(frame: &mut Frame, state: &TuiState, area: Rect) {
         state.installed_selected,
         state.loading_installed,
         title,
+        icons,
         left[1],
     );
 
-    draw_detail_pane(frame, state, cols[1]);
+    draw_detail_pane(frame, state, icons, cols[1]);
 }
 
 fn draw_updates_tab(frame: &mut Frame, state: &TuiState, area: Rect) {
@@ -332,6 +336,7 @@ fn draw_package_list(
     selected: usize,
     loading: bool,
     title: &str,
+    icons: &mut TuiIconCache,
     area: Rect,
 ) {
     let block = Block::default()
@@ -355,65 +360,122 @@ fn draw_package_list(
         return;
     }
 
-    let list_items: Vec<ListItem> = items
-        .iter()
-        .map(|pkg| {
-            let badge_color = if pkg.source.is_aur() {
-                Color::Magenta
+    let inner = block.inner(area);
+    frame.render_widget(block, area);
+
+    let row_height: u16 = 3;
+    let visible_rows = (inner.height / row_height).max(1) as usize;
+    let clamped_sel = selected.min(items.len().saturating_sub(1));
+
+    let start = if clamped_sel >= visible_rows {
+        clamped_sel + 1 - visible_rows
+    } else {
+        0
+    };
+    let end = (start + visible_rows).min(items.len());
+
+    for (slot, idx) in (start..end).enumerate() {
+        let pkg = &items[idx];
+        let is_selected = idx == clamped_sel;
+        let y = inner.y + (slot as u16) * row_height;
+        if y + 2 > inner.y + inner.height {
+            break;
+        }
+        let row_rect = Rect::new(inner.x, y, inner.width, 2);
+
+        let bg = if is_selected {
+            Color::Rgb(42, 54, 70)
+        } else {
+            Color::Reset
+        };
+
+        let icon_w: u16 = if inner.width >= 20 { 5 } else { 0 };
+        let icon_rect = Rect::new(row_rect.x + 1, row_rect.y, icon_w.saturating_sub(1), 2);
+        let text_rect = Rect::new(
+            row_rect.x + icon_w + 1,
+            row_rect.y,
+            row_rect.width.saturating_sub(icon_w + 1),
+            2,
+        );
+
+        if is_selected {
+            let bg_fill = Paragraph::new("").style(Style::default().bg(bg));
+            frame.render_widget(bg_fill, row_rect);
+        }
+
+        if icon_w > 0 {
+            if let Some(proto) = icons.get_list_protocol(&pkg.name) {
+                frame.render_stateful_widget(StatefulImage::default(), icon_rect, proto);
             } else {
-                Color::Cyan
-            };
-            let mut line1 = vec![
-                Span::styled(
-                    pkg.name.clone(),
+                let badge = Paragraph::new(Line::from(Span::styled(
+                    format!(" {} ", pkg.monogram()),
                     Style::default()
-                        .fg(Color::White)
+                        .fg(Color::Cyan)
+                        .bg(if is_selected {
+                            Color::Rgb(56, 72, 92)
+                        } else {
+                            Color::Rgb(34, 42, 54)
+                        })
                         .add_modifier(Modifier::BOLD),
-                ),
-                Span::raw(" "),
-                Span::styled(
-                    format!("[{}]", pkg.source.label()),
-                    Style::default().fg(badge_color),
-                ),
-                Span::raw(" "),
-                Span::styled(pkg.version.clone(), Style::default().fg(Color::DarkGray)),
-            ];
-            if pkg.installed {
-                line1.push(Span::raw(" "));
-                line1.push(Span::styled("[✓]", Style::default().fg(Color::Green)));
+                )));
+                frame.render_widget(badge, icon_rect);
             }
-            if let Some(votes) = pkg.votes {
-                line1.push(Span::styled(
-                    format!(" ★ {votes}"),
-                    Style::default().fg(Color::Yellow),
-                ));
-            }
-            let desc = if pkg.description.is_empty() {
-                "No description".to_string()
-            } else {
-                pkg.description.clone()
-            };
-            ListItem::new(vec![
-                Line::from(line1),
-                Line::from(Span::styled(
-                    format!("  {desc}"),
-                    Style::default().fg(Color::Gray),
-                )),
-            ])
-        })
-        .collect();
+        }
 
-    let list = List::new(list_items)
-        .block(block)
-        .highlight_style(Style::default().bg(Color::Rgb(45, 58, 74)))
-        .highlight_symbol("▸ ");
+        let badge_color = if pkg.source.is_aur() {
+            Color::Magenta
+        } else {
+            Color::Cyan
+        };
 
-    let mut list_state = ListState::default();
-    list_state.select(Some(selected.min(items.len().saturating_sub(1))));
-    frame.render_stateful_widget(list, area, &mut list_state);
+        let mut line1 = Vec::new();
+        if is_selected {
+            line1.push(Span::styled("▸ ", Style::default().fg(Color::Cyan)));
+        }
+        line1.push(Span::styled(
+            pkg.name.clone(),
+            Style::default()
+                .fg(Color::White)
+                .add_modifier(Modifier::BOLD),
+        ));
+        line1.push(Span::raw(" "));
+        line1.push(Span::styled(
+            format!("[{}]", pkg.source.label()),
+            Style::default().fg(badge_color),
+        ));
+        line1.push(Span::raw(" "));
+        line1.push(Span::styled(
+            pkg.version.clone(),
+            Style::default().fg(Color::DarkGray),
+        ));
+        if pkg.installed {
+            line1.push(Span::raw(" "));
+            line1.push(Span::styled("[✓]", Style::default().fg(Color::Green)));
+        }
+        if let Some(votes) = pkg.votes {
+            line1.push(Span::styled(
+                format!(" ★ {votes}"),
+                Style::default().fg(Color::Yellow),
+            ));
+        }
+
+        let desc = if pkg.description.is_empty() {
+            "No description".to_string()
+        } else {
+            pkg.description.clone()
+        };
+
+        let text = Paragraph::new(vec![
+            Line::from(line1),
+            Line::from(Span::styled(desc, Style::default().fg(Color::Gray))),
+        ])
+        .style(Style::default().bg(bg));
+
+        frame.render_widget(text, text_rect);
+    }
 }
 
-fn draw_detail_pane(frame: &mut Frame, state: &TuiState, area: Rect) {
+fn draw_detail_pane(frame: &mut Frame, state: &TuiState, icons: &mut TuiIconCache, area: Rect) {
     let title = if state.show_pkgbuild {
         " PKGBUILD ([p] Back • [J/K] Scroll) "
     } else {
@@ -474,42 +536,75 @@ fn draw_detail_pane(frame: &mut Frame, state: &TuiState, area: Rect) {
         return;
     }
 
-    let mut lines: Vec<Line> = Vec::new();
+    let inner = block.inner(area);
+    frame.render_widget(block, area);
+
+    let sections = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([Constraint::Length(4), Constraint::Min(1)])
+        .split(inner);
+
+    let header_cols = Layout::default()
+        .direction(Direction::Horizontal)
+        .constraints([Constraint::Length(8), Constraint::Min(10)])
+        .split(sections[0]);
+
+    let icon_box = Rect::new(header_cols[0].x + 1, header_cols[0].y, 6, 3);
+    if let Some(proto) = icons.get_detail_protocol(&detail.summary.name) {
+        frame.render_stateful_widget(StatefulImage::default(), icon_box, proto);
+    } else {
+        let mono = Paragraph::new(Line::from(Span::styled(
+            format!("  {}  ", detail.summary.monogram()),
+            Style::default()
+                .fg(Color::Cyan)
+                .bg(Color::Rgb(34, 42, 54))
+                .add_modifier(Modifier::BOLD),
+        )));
+        frame.render_widget(mono, icon_box);
+    }
+
     let badge_color = if detail.summary.source.is_aur() {
         Color::Magenta
     } else {
         Color::Cyan
     };
 
-    lines.push(Line::from(vec![
-        Span::styled(
+    let mut header_lines = vec![
+        Line::from(Span::styled(
             &detail.summary.name,
             Style::default()
                 .fg(Color::White)
                 .add_modifier(Modifier::BOLD),
-        ),
-        Span::raw("  "),
-        Span::styled(
-            format!("{} • {}", detail.summary.version, detail.summary.source.label()),
-            Style::default().fg(badge_color),
-        ),
-        if detail.summary.installed {
-            Span::styled("  [Installed]", Style::default().fg(Color::Green))
-        } else {
-            Span::styled("  [Not installed]", Style::default().fg(Color::DarkGray))
-        },
-    ]));
+        )),
+        Line::from(vec![
+            Span::styled(
+                format!(
+                    "{} • {}",
+                    detail.summary.version,
+                    detail.summary.source.label()
+                ),
+                Style::default().fg(badge_color),
+            ),
+            if detail.summary.installed {
+                Span::styled("  [Installed]", Style::default().fg(Color::Green))
+            } else {
+                Span::styled("  [Not installed]", Style::default().fg(Color::DarkGray))
+            },
+        ]),
+    ];
 
     if detail.summary.out_of_date.is_some() {
-        lines.push(Line::from(Span::styled(
-            "⚠ Flagged Out-of-Date on AUR",
+        header_lines.push(Line::from(Span::styled(
+            "Flagged Out-of-Date on AUR",
             Style::default()
                 .fg(Color::Yellow)
                 .add_modifier(Modifier::BOLD),
         )));
     }
 
-    lines.push(Line::from(""));
+    frame.render_widget(Paragraph::new(header_lines), header_cols[1]);
+
+    let mut lines: Vec<Line> = Vec::new();
     if !detail.summary.description.is_empty() {
         lines.push(Line::from(Span::styled(
             &detail.summary.description,
@@ -573,10 +668,9 @@ fn draw_detail_pane(frame: &mut Frame, state: &TuiState, area: Rect) {
     }
 
     let p = Paragraph::new(lines)
-        .block(block)
         .wrap(Wrap { trim: false })
         .scroll((state.detail_scroll, 0));
-    frame.render_widget(p, area);
+    frame.render_widget(p, sections[1]);
 }
 
 fn draw_logs(frame: &mut Frame, state: &TuiState, area: Rect) {
@@ -590,7 +684,10 @@ fn draw_logs(frame: &mut Frame, state: &TuiState, area: Rect) {
     } else {
         String::new()
     };
-    let title = format!(" Task Log: {}{queued} — [c] Cancel  [l] Hide ", state.task_status);
+    let title = format!(
+        " Task Log: {}{queued} — [c] Cancel  [l] Hide ",
+        state.task_status
+    );
 
     let max_visible = area.height.saturating_sub(2) as usize;
     let start = state.logs.len().saturating_sub(max_visible);

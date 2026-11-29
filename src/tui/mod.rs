@@ -1,3 +1,4 @@
+pub mod icons;
 pub mod render;
 pub mod state;
 
@@ -19,6 +20,7 @@ use crate::backend::featured;
 use crate::backend::pacman;
 use crate::backend::runner::TaskRunnerHandle;
 use crate::model::{PackageSource, SourceFilter, TaskEvent, TaskKind};
+use crate::tui::icons::TuiIconCache;
 use crate::tui::state::{ActiveTab, BackendMsg, InputMode, TuiState};
 
 pub fn run_tui() -> io::Result<()> {
@@ -57,6 +59,7 @@ fn run_event_loop(
     let (msg_tx, mut msg_rx) = mpsc::unbounded_channel::<BackendMsg>();
 
     let mut state = TuiState::new();
+    let mut icon_cache = TuiIconCache::new();
 
     spawn_featured_page(rt, &aur, &msg_tx, &mut state, true);
     spawn_installed_load(rt, &msg_tx, &mut state);
@@ -79,7 +82,7 @@ fn run_event_loop(
             }
         }
 
-        terminal.draw(|f| render::draw(f, &state))?;
+        terminal.draw(|f| render::draw(f, &state, &mut icon_cache))?;
 
         if event::poll(Duration::from_millis(50))? {
             if let Event::Key(key) = event::read()? {

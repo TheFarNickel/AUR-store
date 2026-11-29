@@ -36,8 +36,9 @@ install_icon() {
 install_gui() {
     cargo build --release --no-default-features --features gui --bin aur-store
     install -Dm755 "target/release/aur-store" "$HOME/.local/bin/aur-store"
+    rm -f "$HOME/.local/share/applications/aur-store.desktop"
     sed "s|^Exec=aur-store$|Exec=$HOME/.local/bin/aur-store|" \
-        packaging/aur-store.desktop > "$HOME/.local/share/applications/aur-store.desktop"
+        packaging/io.github.aur_store.App.desktop > "$HOME/.local/share/applications/io.github.aur_store.App.desktop"
 }
 
 install_tui() {
@@ -65,8 +66,9 @@ case "$MODE" in
         cargo build --release --bins
         install -Dm755 "target/release/aur-store" "$HOME/.local/bin/aur-store"
         install -Dm755 "target/release/aur-store-tui" "$HOME/.local/bin/aur-store-tui"
+        rm -f "$HOME/.local/share/applications/aur-store.desktop"
         sed "s|^Exec=aur-store$|Exec=$HOME/.local/bin/aur-store|" \
-            packaging/aur-store.desktop > "$HOME/.local/share/applications/aur-store.desktop"
+            packaging/io.github.aur_store.App.desktop > "$HOME/.local/share/applications/io.github.aur_store.App.desktop"
         sed "s|^Exec=aur-store-tui$|Exec=$HOME/.local/bin/aur-store-tui|" \
             packaging/aur-store-tui.desktop > "$HOME/.local/share/applications/aur-store-tui.desktop"
         install_icon

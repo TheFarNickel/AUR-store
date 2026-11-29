@@ -1,6 +1,6 @@
 pkgbase=aur-store
 pkgname=('aur-store' 'aur-store-tui')
-pkgver=0.1.6
+pkgver=0.1.7
 pkgrel=1
 arch=('x86_64' 'aarch64')
 url="https://github.com/TheFarNickel/AUR-store"
@@ -24,7 +24,7 @@ package_aur-store() {
 
     cd "$startdir/.."
     install -Dm755 "target/release/aur-store" "$pkgdir/usr/bin/aur-store"
-    install -Dm644 "packaging/aur-store.desktop" "$pkgdir/usr/share/applications/aur-store.desktop"
+    install -Dm644 "packaging/io.github.aur_store.App.desktop" "$pkgdir/usr/share/applications/io.github.aur_store.App.desktop"
     if [ -f "assets/aur-store.png" ]; then
         install -Dm644 "assets/aur-store.png" "$pkgdir/usr/share/icons/hicolor/256x256/apps/aur-store.png"
     fi
