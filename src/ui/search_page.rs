@@ -21,7 +21,7 @@ use crate::ui::widgets::build_package_row;
 pub struct SearchPage {
     paned: gtk4::Paned,
     search_entry: gtk4::SearchEntry,
-    category_scroll: gtk4::ScrolledWindow,
+    category_box: gtk4::Box,
     list_box: gtk4::ListBox,
     load_more_box: gtk4::Box,
     list_stack: gtk4::Stack,
@@ -71,28 +71,30 @@ impl SearchPage {
         filter_box.append(&btn_official);
         filter_box.append(&btn_aur);
 
-        let cat_box = gtk4::Box::new(gtk4::Orientation::Horizontal, 6);
+        let category_box = gtk4::Box::new(gtk4::Orientation::Vertical, 6);
+        let cat_row1 = gtk4::Box::new(gtk4::Orientation::Horizontal, 6);
+        let cat_row2 = gtk4::Box::new(gtk4::Orientation::Horizontal, 6);
         let mut cat_buttons: Vec<(Category, gtk4::ToggleButton)> = Vec::new();
         let mut first_cat_btn: Option<gtk4::ToggleButton> = None;
-        for &cat in Category::ALL {
+        for (idx, &cat) in Category::ALL.iter().enumerate() {
             let btn = gtk4::ToggleButton::with_label(cat.label());
             btn.add_css_class("cat-chip");
+            btn.set_hexpand(true);
             if let Some(ref first) = first_cat_btn {
                 btn.set_group(Some(first));
             } else {
                 btn.set_active(true);
                 first_cat_btn = Some(btn.clone());
             }
-            cat_box.append(&btn);
+            if idx < 4 {
+                cat_row1.append(&btn);
+            } else {
+                cat_row2.append(&btn);
+            }
             cat_buttons.push((cat, btn));
         }
-
-        let category_scroll = gtk4::ScrolledWindow::builder()
-            .hscrollbar_policy(gtk4::PolicyType::Automatic)
-            .vscrollbar_policy(gtk4::PolicyType::Never)
-            .propagate_natural_height(true)
-            .child(&cat_box)
-            .build();
+        category_box.append(&cat_row1);
+        category_box.append(&cat_row2);
 
         let list_box = gtk4::ListBox::new();
         list_box.set_selection_mode(gtk4::SelectionMode::Single);
@@ -143,7 +145,7 @@ impl SearchPage {
 
         left.append(&search_entry);
         left.append(&filter_box);
-        left.append(&category_scroll);
+        left.append(&category_box);
         left.append(&list_stack);
 
         let detail = DetailPane::new(Arc::clone(&aur), runner, Rc::clone(&on_toast));
@@ -160,7 +162,7 @@ impl SearchPage {
         let page = Self {
             paned,
             search_entry,
-            category_scroll,
+            category_box,
             list_box,
             load_more_box,
             list_stack,
@@ -286,7 +288,7 @@ impl SearchPage {
         self.search_gen.set(next_gen);
 
         self.in_discovery_mode.set(true);
-        self.category_scroll.set_visible(true);
+        self.category_box.set_visible(true);
         self.featured_page.set(0);
         self.has_more.set(true);
         self.loading_more.set(false);
@@ -362,7 +364,7 @@ impl SearchPage {
         }
 
         self.in_discovery_mode.set(false);
-        self.category_scroll.set_visible(false);
+        self.category_box.set_visible(false);
         self.loading_more.set(false);
         self.load_more_box.set_visible(false);
 
