@@ -360,6 +360,8 @@ impl DetailPane {
         if detail.summary.source.is_aur() {
             self.content_box.append(&pkgbuild_revealer);
         }
+
+        self.content_box.append(&build_flatstore_promo());
     }
 }
 
