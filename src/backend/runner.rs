@@ -8,6 +8,7 @@ use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::Command;
 use tokio::sync::{mpsc, oneshot};
 
+use crate::config::HelperPreference;
 use crate::model::{TaskEvent, TaskKind};
 
 const PACMAN_LOCK_PATH: &str = "/var/lib/pacman/db.lck";
@@ -23,6 +24,35 @@ pub enum HelperKind {
 pub struct CommandSpec {
     pub program: String,
     pub args: Vec<String>,
+}
+
+pub fn resolve_helper(pref: HelperPreference) -> HelperKind {
+    match pref {
+        HelperPreference::Auto => detect_helper(),
+        HelperPreference::Paru => {
+            if command_exists("paru") {
+                HelperKind::Paru
+            } else {
+                detect_helper()
+            }
+        }
+        HelperPreference::Yay => {
+            if command_exists("yay") {
+                HelperKind::Yay
+            } else {
+                detect_helper()
+            }
+        }
+        HelperPreference::Makepkg => HelperKind::MakepkgFallback,
+    }
+}
+
+pub fn active_helper_name(pref: HelperPreference) -> &'static str {
+    match resolve_helper(pref) {
+        HelperKind::Paru => "paru",
+        HelperKind::Yay => "yay",
+        HelperKind::MakepkgFallback => "makepkg",
+    }
 }
 
 pub fn detect_helper() -> HelperKind {
@@ -148,6 +178,7 @@ pub struct TaskRunnerHandle {
     tx: mpsc::UnboundedSender<TaskKind>,
     pending: Arc<AtomicUsize>,
     cancel_slot: Arc<Mutex<Option<oneshot::Sender<()>>>>,
+    helper_pref: Arc<Mutex<HelperPreference>>,
     event_tx: async_channel::Sender<TaskEvent>,
 }
 
@@ -157,19 +188,25 @@ impl TaskRunnerHandle {
         let (event_tx, event_rx) = async_channel::unbounded::<TaskEvent>();
         let pending = Arc::new(AtomicUsize::new(0));
         let cancel_slot: Arc<Mutex<Option<oneshot::Sender<()>>>> = Arc::new(Mutex::new(None));
+        let helper_pref = Arc::new(Mutex::new(HelperPreference::Auto));
 
         let worker_pending = Arc::clone(&pending);
         let worker_cancel = Arc::clone(&cancel_slot);
+        let worker_helper = Arc::clone(&helper_pref);
         let worker_events = event_tx.clone();
 
         rt.spawn(async move {
-            let helper = detect_helper();
             while let Some(task) = rx.recv().await {
                 let remaining = worker_pending.fetch_sub(1, Ordering::SeqCst).saturating_sub(1);
                 let _ = worker_events
                     .send(TaskEvent::QueueUpdated { pending: remaining })
                     .await;
 
+                let pref = worker_helper
+                    .lock()
+                    .map(|g| *g)
+                    .unwrap_or(HelperPreference::Auto);
+                let helper = resolve_helper(pref);
                 run_single_task(&task, helper, &worker_events, &worker_cancel).await;
             }
         });
@@ -178,9 +215,16 @@ impl TaskRunnerHandle {
             tx,
             pending,
             cancel_slot,
+            helper_pref,
             event_tx,
         };
         (handle, event_rx)
+    }
+
+    pub fn set_helper_preference(&self, pref: HelperPreference) {
+        if let Ok(mut guard) = self.helper_pref.lock() {
+            *guard = pref;
+        }
     }
 
     pub fn enqueue(&self, task: TaskKind) {

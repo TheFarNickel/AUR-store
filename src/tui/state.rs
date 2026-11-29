@@ -1,6 +1,7 @@
 use std::collections::HashSet;
 
 use crate::backend::featured::Category;
+use crate::config::AppConfig;
 use crate::model::{
     InstalledFilter, PackageDetail, PackageSummary, SourceFilter, TaskEvent, UpdateItem,
 };
@@ -100,6 +101,9 @@ pub struct TuiState {
     pub logs: Vec<String>,
 
     pub status_notice: Option<String>,
+    pub config: AppConfig,
+    pub show_settings: bool,
+    pub settings_selected: usize,
 }
 
 impl Default for TuiState {
@@ -110,12 +114,14 @@ impl Default for TuiState {
 
 impl TuiState {
     pub fn new() -> Self {
+        let config = AppConfig::load();
+        let source_filter = config.default_source.to_source_filter();
         Self {
             tab: ActiveTab::Search,
             input_mode: InputMode::Normal,
             search_query: String::new(),
             installed_filter_text: String::new(),
-            source_filter: SourceFilter::All,
+            source_filter,
             category_idx: 0,
             installed_filter: InstalledFilter::All,
             search_items: Vec::new(),
@@ -149,6 +155,21 @@ impl TuiState {
             task_pending: 0,
             logs: Vec::new(),
             status_notice: None,
+            config,
+            show_settings: false,
+            settings_selected: 0,
+        }
+    }
+
+    pub fn cycle_selected_setting(&mut self) {
+        match self.settings_selected {
+            0 => self.config.layout = self.config.layout.toggle(),
+            1 => self.config.theme = self.config.theme.next(),
+            2 => self.config.aur_helper = self.config.aur_helper.next(),
+            3 => self.config.default_source = self.config.default_source.next(),
+            4 => self.config.tui_icons = !self.config.tui_icons,
+            5 => self.config.show_promo = !self.config.show_promo,
+            _ => {}
         }
     }
 

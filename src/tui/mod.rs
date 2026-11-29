@@ -59,6 +59,7 @@ fn run_event_loop(
     let (msg_tx, mut msg_rx) = mpsc::unbounded_channel::<BackendMsg>();
 
     let mut state = TuiState::new();
+    runner.set_helper_preference(state.config.aur_helper);
     let mut icon_cache = TuiIconCache::new();
 
     spawn_featured_page(rt, &aur, &msg_tx, &mut state, true);
@@ -242,6 +243,31 @@ fn handle_key(
 
     state.status_notice = None;
 
+    if state.show_settings {
+        match key.code {
+            KeyCode::Esc | KeyCode::Char('o') => {
+                state.show_settings = false;
+            }
+            KeyCode::Char('j') | KeyCode::Down => {
+                state.settings_selected = (state.settings_selected + 1) % 6;
+            }
+            KeyCode::Char('k') | KeyCode::Up => {
+                state.settings_selected = if state.settings_selected == 0 {
+                    5
+                } else {
+                    state.settings_selected - 1
+                };
+            }
+            KeyCode::Enter | KeyCode::Char(' ') | KeyCode::Right | KeyCode::Left => {
+                state.cycle_selected_setting();
+                let _ = state.config.save();
+                runner.set_helper_preference(state.config.aur_helper);
+            }
+            _ => {}
+        }
+        return false;
+    }
+
     if state.input_mode == InputMode::Editing {
         match key.code {
             KeyCode::Esc => {
@@ -409,6 +435,9 @@ fn handle_key(
         }
         KeyCode::Char('l') => {
             state.show_logs = !state.show_logs;
+        }
+        KeyCode::Char('o') => {
+            state.show_settings = !state.show_settings;
         }
         KeyCode::Char('c') => {
             if state.task_running {

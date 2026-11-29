@@ -22,6 +22,8 @@ pub struct SearchPage {
     paned: gtk4::Paned,
     search_entry: gtk4::SearchEntry,
     category_box: gtk4::Box,
+    cat_buttons: Rc<Vec<(Category, gtk4::ToggleButton)>>,
+    show_inline_categories: Rc<Cell<bool>>,
     list_box: gtk4::ListBox,
     load_more_box: gtk4::Box,
     list_stack: gtk4::Stack,
@@ -46,6 +48,9 @@ impl SearchPage {
         aur: Arc<AurClient>,
         runner: TaskRunnerHandle,
         on_toast: Rc<dyn Fn(String)>,
+        initial_filter: SourceFilter,
+        show_inline_categories: bool,
+        show_promo: bool,
     ) -> Self {
         let left = gtk4::Box::new(gtk4::Orientation::Vertical, 10);
         left.set_margin_top(12);
@@ -61,11 +66,13 @@ impl SearchPage {
         filter_box.set_homogeneous(true);
 
         let btn_all = gtk4::ToggleButton::with_label("All");
-        btn_all.set_active(true);
+        btn_all.set_active(initial_filter == SourceFilter::All);
         let btn_official = gtk4::ToggleButton::with_label("Official");
         btn_official.set_group(Some(&btn_all));
+        btn_official.set_active(initial_filter == SourceFilter::Official);
         let btn_aur = gtk4::ToggleButton::with_label("AUR");
         btn_aur.set_group(Some(&btn_all));
+        btn_aur.set_active(initial_filter == SourceFilter::Aur);
 
         filter_box.append(&btn_all);
         filter_box.append(&btn_official);
@@ -95,6 +102,7 @@ impl SearchPage {
         }
         category_box.append(&cat_row1);
         category_box.append(&cat_row2);
+        category_box.set_visible(show_inline_categories);
 
         let list_box = gtk4::ListBox::new();
         list_box.set_selection_mode(gtk4::SelectionMode::Single);
@@ -148,7 +156,7 @@ impl SearchPage {
         left.append(&category_box);
         left.append(&list_stack);
 
-        let detail = DetailPane::new(Arc::clone(&aur), runner, Rc::clone(&on_toast));
+        let detail = DetailPane::new(Arc::clone(&aur), runner, Rc::clone(&on_toast), show_promo);
 
         let paned = gtk4::Paned::builder()
             .orientation(gtk4::Orientation::Horizontal)
@@ -159,10 +167,13 @@ impl SearchPage {
             .end_child(detail.widget())
             .build();
 
+        let cat_buttons_rc = Rc::new(cat_buttons);
         let page = Self {
             paned,
             search_entry,
             category_box,
+            cat_buttons: Rc::clone(&cat_buttons_rc),
+            show_inline_categories: Rc::new(Cell::new(show_inline_categories)),
             list_box,
             load_more_box,
             list_stack,
@@ -170,7 +181,7 @@ impl SearchPage {
             detail,
             aur,
             on_toast,
-            filter: Rc::new(Cell::new(SourceFilter::All)),
+            filter: Rc::new(Cell::new(initial_filter)),
             category: Rc::new(Cell::new(Category::All)),
             results: Rc::new(RefCell::new(Vec::new())),
             seen_names: Rc::new(RefCell::new(HashSet::new())),
@@ -182,13 +193,37 @@ impl SearchPage {
             has_more: Rc::new(Cell::new(true)),
         };
 
-        page.connect_signals(&btn_all, &btn_official, &btn_aur, &cat_buttons);
+        page.connect_signals(&btn_all, &btn_official, &btn_aur, &cat_buttons_rc);
         page.reset_featured();
         page
     }
 
     pub fn widget(&self) -> &gtk4::Paned {
         &self.paned
+    }
+
+    pub fn set_inline_categories_visible(&self, visible: bool) {
+        self.show_inline_categories.set(visible);
+        self.category_box
+            .set_visible(visible && self.in_discovery_mode.get());
+    }
+
+    pub fn select_category(&self, cat: Category) {
+        self.category.set(cat);
+        for &(c, ref btn) in self.cat_buttons.iter() {
+            if c == cat && !btn.is_active() {
+                btn.set_active(true);
+            }
+        }
+        if !self.search_entry.text().trim().is_empty() {
+            self.search_entry.set_text("");
+        } else {
+            self.reset_featured();
+        }
+    }
+
+    pub fn set_show_promo(&self, show: bool) {
+        self.detail.set_show_promo(show);
     }
 
     pub fn refresh_after_task(&self) {
@@ -288,7 +323,8 @@ impl SearchPage {
         self.search_gen.set(next_gen);
 
         self.in_discovery_mode.set(true);
-        self.category_box.set_visible(true);
+        self.category_box
+            .set_visible(self.show_inline_categories.get());
         self.featured_page.set(0);
         self.has_more.set(true);
         self.loading_more.set(false);

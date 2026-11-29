@@ -4,6 +4,7 @@ pub mod detail_pane;
 pub mod icons;
 pub mod installed_page;
 pub mod search_page;
+pub mod settings_dialog;
 pub mod task_drawer;
 pub mod updates_page;
 pub mod widgets;

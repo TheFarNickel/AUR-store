@@ -1,50 +1,161 @@
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, Borders, List, ListItem, ListState, Paragraph, Tabs, Wrap};
+use ratatui::widgets::{Block, Borders, Clear, List, ListItem, ListState, Paragraph, Tabs, Wrap};
 use ratatui::Frame;
 use ratatui_image::StatefulImage;
 
 use crate::backend::featured::Category;
+use crate::backend::runner::active_helper_name;
+use crate::config::LayoutMode;
 use crate::model::{InstalledFilter, PackageSummary, SourceFilter};
 use crate::tui::icons::TuiIconCache;
 use crate::tui::state::{ActiveTab, InputMode, TuiState};
 
 pub fn draw(frame: &mut Frame, state: &TuiState, icons: &mut TuiIconCache) {
-    let main_constraints = if state.show_logs {
-        vec![
-            Constraint::Length(3),
-            Constraint::Min(10),
-            Constraint::Length(9),
-            Constraint::Length(1),
-        ]
-    } else {
-        vec![
-            Constraint::Length(3),
-            Constraint::Min(10),
-            Constraint::Length(1),
-        ]
-    };
+    let use_sidebar = state.config.layout == LayoutMode::Sidebar;
+
+    let mut constraints = Vec::new();
+    if !use_sidebar {
+        constraints.push(Constraint::Length(3));
+    }
+    constraints.push(Constraint::Min(10));
+    if state.show_logs {
+        constraints.push(Constraint::Length(9));
+    }
+    constraints.push(Constraint::Length(1));
 
     let chunks = Layout::default()
         .direction(Direction::Vertical)
-        .constraints(main_constraints)
+        .constraints(constraints)
         .split(frame.area());
 
-    draw_header(frame, state, icons.protocol_name(), chunks[0]);
+    let mut idx = 0;
+    if !use_sidebar {
+        draw_header(frame, state, icons.protocol_name(), chunks[idx]);
+        idx += 1;
+    }
 
-    match state.tab {
-        ActiveTab::Search => draw_search_tab(frame, state, icons, chunks[1]),
-        ActiveTab::Installed => draw_installed_tab(frame, state, icons, chunks[1]),
-        ActiveTab::Updates => draw_updates_tab(frame, state, chunks[1]),
+    let body_area = chunks[idx];
+    idx += 1;
+
+    if use_sidebar {
+        let cols = Layout::default()
+            .direction(Direction::Horizontal)
+            .constraints([Constraint::Length(23), Constraint::Min(20)])
+            .split(body_area);
+        draw_sidebar(frame, state, icons.protocol_name(), cols[0]);
+        draw_active_tab(frame, state, icons, cols[1], false);
+    } else {
+        draw_active_tab(frame, state, icons, body_area, true);
     }
 
     if state.show_logs {
-        draw_logs(frame, state, chunks[2]);
-        draw_footer(frame, state, chunks[3]);
-    } else {
-        draw_footer(frame, state, chunks[2]);
+        draw_logs(frame, state, chunks[idx]);
+        idx += 1;
     }
+    draw_footer(frame, state, chunks[idx]);
+
+    if state.show_settings {
+        draw_settings_modal(frame, state);
+    }
+}
+
+fn draw_active_tab(
+    frame: &mut Frame,
+    state: &TuiState,
+    icons: &mut TuiIconCache,
+    area: Rect,
+    show_inline_categories: bool,
+) {
+    match state.tab {
+        ActiveTab::Search => draw_search_tab(frame, state, icons, area, show_inline_categories),
+        ActiveTab::Installed => draw_installed_tab(frame, state, icons, area),
+        ActiveTab::Updates => draw_updates_tab(frame, state, area),
+    }
+}
+
+fn draw_sidebar(frame: &mut Frame, state: &TuiState, proto_name: &str, area: Rect) {
+    let block = Block::default()
+        .borders(Borders::ALL)
+        .title(format!(" AUR Store ({proto_name}) "))
+        .border_style(Style::default().fg(Color::DarkGray));
+    let inner = block.inner(area);
+    frame.render_widget(block, area);
+
+    let mut lines: Vec<Line> = Vec::new();
+    lines.push(Line::from(Span::styled(
+        "STORE",
+        Style::default()
+            .fg(Color::DarkGray)
+            .add_modifier(Modifier::BOLD),
+    )));
+
+    let nav_item = |active: bool, label: String| -> Line<'static> {
+        if active {
+            Line::from(Span::styled(
+                format!("▸ {label}"),
+                Style::default()
+                    .fg(Color::Cyan)
+                    .add_modifier(Modifier::BOLD),
+            ))
+        } else {
+            Line::from(Span::styled(
+                format!("  {label}"),
+                Style::default().fg(Color::Gray),
+            ))
+        }
+    };
+
+    lines.push(nav_item(state.tab == ActiveTab::Search, "[1] Explore".into()));
+    lines.push(nav_item(
+        state.tab == ActiveTab::Installed,
+        "[2] Installed".into(),
+    ));
+    let upd_label = if state.updates.is_empty() {
+        "[3] Updates".to_string()
+    } else {
+        format!("[3] Updates ({})", state.updates.len())
+    };
+    lines.push(nav_item(state.tab == ActiveTab::Updates, upd_label));
+
+    lines.push(Line::from(""));
+    lines.push(Line::from(Span::styled(
+        "CATEGORIES (Tab)",
+        Style::default()
+            .fg(Color::DarkGray)
+            .add_modifier(Modifier::BOLD),
+    )));
+
+    for (idx, cat) in Category::ALL.iter().enumerate() {
+        let active = state.tab == ActiveTab::Search && state.in_discovery_mode && idx == state.category_idx;
+        if active {
+            lines.push(Line::from(Span::styled(
+                format!("▸ {}", cat.label()),
+                Style::default()
+                    .fg(Color::Black)
+                    .bg(Color::Cyan)
+                    .add_modifier(Modifier::BOLD),
+            )));
+        } else {
+            lines.push(Line::from(Span::styled(
+                format!("  {}", cat.label()),
+                Style::default().fg(Color::Gray),
+            )));
+        }
+    }
+
+    lines.push(Line::from(""));
+    lines.push(Line::from(Span::styled(
+        format!("Helper: {}", active_helper_name(state.config.aur_helper)),
+        Style::default().fg(Color::DarkGray),
+    )));
+    lines.push(Line::from(Span::styled(
+        "[o] Settings",
+        Style::default().fg(Color::Yellow),
+    )));
+
+    frame.render_widget(Paragraph::new(lines), inner);
 }
 
 fn draw_header(frame: &mut Frame, state: &TuiState, proto_name: &str, area: Rect) {
@@ -82,13 +193,20 @@ fn draw_header(frame: &mut Frame, state: &TuiState, proto_name: &str, area: Rect
     frame.render_widget(tabs, area);
 }
 
-fn draw_search_tab(frame: &mut Frame, state: &TuiState, icons: &mut TuiIconCache, area: Rect) {
+fn draw_search_tab(
+    frame: &mut Frame,
+    state: &TuiState,
+    icons: &mut TuiIconCache,
+    area: Rect,
+    show_inline_categories: bool,
+) {
     let cols = Layout::default()
         .direction(Direction::Horizontal)
         .constraints([Constraint::Percentage(46), Constraint::Percentage(54)])
         .split(area);
 
-    let left_constraints = if state.in_discovery_mode {
+    let show_cat_bar = state.in_discovery_mode && show_inline_categories;
+    let left_constraints = if show_cat_bar {
         vec![
             Constraint::Length(3),
             Constraint::Length(3),
@@ -140,7 +258,7 @@ fn draw_search_tab(frame: &mut Frame, state: &TuiState, icons: &mut TuiIconCache
     );
     frame.render_widget(search_bar, left[0]);
 
-    let list_area = if state.in_discovery_mode {
+    let list_area = if show_cat_bar {
         let mut cat_spans = Vec::new();
         for (idx, cat) in Category::ALL.iter().enumerate() {
             if idx > 0 {
@@ -182,6 +300,7 @@ fn draw_search_tab(frame: &mut Frame, state: &TuiState, icons: &mut TuiIconCache
         state.search_selected,
         state.loading_search,
         title,
+        state.config.tui_icons,
         icons,
         list_area,
     );
@@ -253,6 +372,7 @@ fn draw_installed_tab(frame: &mut Frame, state: &TuiState, icons: &mut TuiIconCa
         state.installed_selected,
         state.loading_installed,
         title,
+        state.config.tui_icons,
         icons,
         left[1],
     );
@@ -336,6 +456,7 @@ fn draw_package_list(
     selected: usize,
     loading: bool,
     title: &str,
+    show_icons: bool,
     icons: &mut TuiIconCache,
     area: Rect,
 ) {
@@ -404,7 +525,11 @@ fn draw_package_list(
         }
 
         if icon_w > 0 {
-            if let Some(proto) = icons.get_list_protocol(&pkg.name) {
+            if let Some(proto) = if show_icons {
+                icons.get_list_protocol(&pkg.name)
+            } else {
+                None
+            } {
                 frame.render_stateful_widget(StatefulImage::default(), icon_rect, proto);
             } else {
                 let badge = Paragraph::new(Line::from(Span::styled(
@@ -539,7 +664,7 @@ fn draw_detail_pane(frame: &mut Frame, state: &TuiState, icons: &mut TuiIconCach
     let inner = block.inner(area);
     frame.render_widget(block, area);
 
-    let show_promo = inner.height >= 14;
+    let show_promo = state.config.show_promo && inner.height >= 14;
     let sections = if show_promo {
         Layout::default()
             .direction(Direction::Vertical)
@@ -562,7 +687,11 @@ fn draw_detail_pane(frame: &mut Frame, state: &TuiState, icons: &mut TuiIconCach
         .split(sections[0]);
 
     let icon_box = Rect::new(header_cols[0].x + 1, header_cols[0].y, 6, 3);
-    if let Some(proto) = icons.get_detail_protocol(&detail.summary.name) {
+    if let Some(proto) = if state.config.tui_icons {
+        icons.get_detail_protocol(&detail.summary.name)
+    } else {
+        None
+    } {
         frame.render_stateful_widget(StatefulImage::default(), icon_box, proto);
     } else {
         let mono = Paragraph::new(Line::from(Span::styled(
@@ -685,11 +814,16 @@ fn draw_detail_pane(frame: &mut Frame, state: &TuiState, icons: &mut TuiIconCach
     frame.render_widget(p, sections[1]);
 
     if show_promo {
-        draw_flatstore_promo(frame, icons, sections[2]);
+        draw_flatstore_promo(frame, icons, state.config.tui_icons, sections[2]);
     }
 }
 
-fn draw_flatstore_promo(frame: &mut Frame, icons: &mut TuiIconCache, area: Rect) {
+fn draw_flatstore_promo(
+    frame: &mut Frame,
+    icons: &mut TuiIconCache,
+    show_icons: bool,
+    area: Rect,
+) {
     let block = Block::default()
         .borders(Borders::ALL)
         .border_style(Style::default().fg(Color::Rgb(65, 72, 85)));
@@ -702,8 +836,10 @@ fn draw_flatstore_promo(frame: &mut Frame, icons: &mut TuiIconCache, area: Rect)
         .split(inner);
 
     let icon_rect = Rect::new(cols[0].x + 1, cols[0].y, 4, 2);
-    if let Some(proto) = icons.flatstore_protocol() {
-        frame.render_stateful_widget(StatefulImage::default(), icon_rect, proto);
+    if show_icons {
+        if let Some(proto) = icons.flatstore_protocol() {
+            frame.render_stateful_widget(StatefulImage::default(), icon_rect, proto);
+        }
     }
 
     let text = Paragraph::new(vec![
@@ -766,10 +902,12 @@ fn draw_logs(frame: &mut Frame, state: &TuiState, area: Rect) {
 fn draw_footer(frame: &mut Frame, state: &TuiState, area: Rect) {
     let text = if let Some(ref notice) = state.status_notice {
         notice.clone()
+    } else if state.show_settings {
+        " [j/k] Select   [Enter/Space] Change   [Esc/o] Save & Close ".to_string()
     } else if state.input_mode == InputMode::Editing {
         " [Enter] Apply   [Esc] Done typing   [Backspace] Delete ".to_string()
     } else {
-        " [1/2/3] Tabs  [/] Search  [j/k] Move  [s] Source  [Tab] Category  [i] Install/Rm  [p] PKGBUILD  [l] Logs  [q] Quit ".to_string()
+        " [1/2/3] Tabs  [/] Search  [j/k] Move  [s] Source  [Tab] Category  [i] Install/Rm  [p] PKGBUILD  [o] Settings  [l] Logs  [q] Quit ".to_string()
     };
 
     let style = if state.status_notice.is_some() {
@@ -780,4 +918,65 @@ fn draw_footer(frame: &mut Frame, state: &TuiState, area: Rect) {
 
     let p = Paragraph::new(text).style(style);
     frame.render_widget(p, area);
+}
+
+fn draw_settings_modal(frame: &mut Frame, state: &TuiState) {
+    let area = frame.area();
+    let w = 54u16.min(area.width.saturating_sub(4));
+    let h = 12u16.min(area.height.saturating_sub(4));
+    let popup = Rect::new(
+        area.x + (area.width.saturating_sub(w)) / 2,
+        area.y + (area.height.saturating_sub(h)) / 2,
+        w,
+        h,
+    );
+
+    frame.render_widget(Clear, popup);
+
+    let rows = [
+        ("Navigation Layout", state.config.layout.label()),
+        ("GUI Color Theme", state.config.theme.label()),
+        ("AUR Helper", state.config.aur_helper.label()),
+        ("Default Source", state.config.default_source.label()),
+        (
+            "TUI Graphical Icons",
+            if state.config.tui_icons { "On" } else { "Off" },
+        ),
+        (
+            "Flatstore Card",
+            if state.config.show_promo { "On" } else { "Off" },
+        ),
+    ];
+
+    let mut lines = Vec::new();
+    lines.push(Line::from(""));
+    for (idx, (label, val)) in rows.iter().enumerate() {
+        let selected = idx == state.settings_selected;
+        let prefix = if selected { "▸ " } else { "  " };
+        let style = if selected {
+            Style::default()
+                .fg(Color::Cyan)
+                .bg(Color::Rgb(40, 52, 66))
+                .add_modifier(Modifier::BOLD)
+        } else {
+            Style::default().fg(Color::Gray)
+        };
+        lines.push(Line::from(Span::styled(
+            format!("{prefix}{label:<24}  < {val} >"),
+            style,
+        )));
+    }
+    lines.push(Line::from(""));
+    lines.push(Line::from(Span::styled(
+        "  Saved automatically to ~/.config/aur-store/config.json",
+        Style::default().fg(Color::DarkGray),
+    )));
+
+    let p = Paragraph::new(lines).block(
+        Block::default()
+            .borders(Borders::ALL)
+            .title(" Settings ([Enter/Space] Toggle • [Esc/o] Close) ")
+            .border_style(Style::default().fg(Color::Cyan)),
+    );
+    frame.render_widget(p, popup);
 }

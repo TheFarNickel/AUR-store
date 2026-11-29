@@ -34,6 +34,7 @@ impl InstalledPage {
         aur: Arc<AurClient>,
         runner: TaskRunnerHandle,
         on_toast: Rc<dyn Fn(String)>,
+        show_promo: bool,
     ) -> Self {
         let left = gtk4::Box::new(gtk4::Orientation::Vertical, 10);
         left.set_margin_top(12);
@@ -98,7 +99,7 @@ impl InstalledPage {
         left.append(&count_label);
         left.append(&list_stack);
 
-        let detail = DetailPane::new(aur, runner, Rc::clone(&on_toast));
+        let detail = DetailPane::new(aur, runner, Rc::clone(&on_toast), show_promo);
 
         let paned = gtk4::Paned::builder()
             .orientation(gtk4::Orientation::Horizontal)
@@ -130,6 +131,10 @@ impl InstalledPage {
 
     pub fn widget(&self) -> &gtk4::Paned {
         &self.paned
+    }
+
+    pub fn set_show_promo(&self, show: bool) {
+        self.detail.set_show_promo(show);
     }
 
     pub fn reload(&self) {

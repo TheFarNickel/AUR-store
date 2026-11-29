@@ -21,10 +21,12 @@ const FLATSTORE_ICON_BYTES: &[u8] = include_bytes!("../../assets/flatstore-icon.
 pub struct DetailPane {
     stack: gtk4::Stack,
     content_box: gtk4::Box,
+    empty_promo: adw::Clamp,
     aur: Arc<AurClient>,
     runner: TaskRunnerHandle,
     on_toast: Rc<dyn Fn(String)>,
     load_gen: Rc<Cell<u64>>,
+    show_promo: Rc<Cell<bool>>,
     current_summary: Rc<RefCell<Option<PackageSummary>>>,
 }
 
@@ -33,17 +35,19 @@ impl DetailPane {
         aur: Arc<AurClient>,
         runner: TaskRunnerHandle,
         on_toast: Rc<dyn Fn(String)>,
+        show_promo: bool,
     ) -> Self {
         let stack = gtk4::Stack::new();
         stack.set_hexpand(true);
         stack.set_vexpand(true);
 
-        let promo = build_flatstore_promo();
+        let empty_promo = build_flatstore_promo();
+        empty_promo.set_visible(show_promo);
         let empty = adw::StatusPage::builder()
             .icon_name("system-software-install-symbolic")
             .title("Select a Package")
             .description("Choose a package from the list to inspect metadata, dependencies, or its PKGBUILD.")
-            .child(&promo)
+            .child(&empty_promo)
             .build();
         stack.add_named(&empty, Some("empty"));
 
@@ -72,11 +76,21 @@ impl DetailPane {
         Self {
             stack,
             content_box,
+            empty_promo,
             aur,
             runner,
             on_toast,
             load_gen: Rc::new(Cell::new(0)),
+            show_promo: Rc::new(Cell::new(show_promo)),
             current_summary: Rc::new(RefCell::new(None)),
+        }
+    }
+
+    pub fn set_show_promo(&self, show: bool) {
+        self.show_promo.set(show);
+        self.empty_promo.set_visible(show);
+        if self.stack.visible_child_name().as_deref() == Some("detail") {
+            self.reload_current();
         }
     }
 
@@ -155,10 +169,11 @@ impl DetailPane {
 
         let header = gtk4::Box::new(gtk4::Orientation::Horizontal, 16);
         header.set_valign(gtk4::Align::Center);
+        header.add_css_class("detail-hero-card");
 
-        let icon_widget = build_package_icon(&detail.summary, 52);
+        let icon_widget = build_package_icon(&detail.summary, 56);
 
-        let title_col = gtk4::Box::new(gtk4::Orientation::Vertical, 4);
+        let title_col = gtk4::Box::new(gtk4::Orientation::Vertical, 6);
         title_col.set_hexpand(true);
 
         let title = gtk4::Label::new(Some(&detail.summary.name));
@@ -166,16 +181,28 @@ impl DetailPane {
         title.set_xalign(0.0);
         title.set_selectable(true);
 
-        let subtitle = gtk4::Label::new(Some(&format!(
-            "{} • {}",
-            detail.summary.version,
-            detail.summary.source.label()
-        )));
-        subtitle.add_css_class("dim-label");
-        subtitle.set_xalign(0.0);
+        let meta_pills = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
+        let source_pill = gtk4::Label::new(Some(detail.summary.source.label()));
+        source_pill.add_css_class("pill");
+        if detail.summary.source.is_aur() {
+            source_pill.add_css_class("pill-aur");
+        } else {
+            source_pill.add_css_class("pill-official");
+        }
+        let ver_lbl = gtk4::Label::new(Some(&detail.summary.version));
+        ver_lbl.add_css_class("dim-label");
+        meta_pills.append(&source_pill);
+        meta_pills.append(&ver_lbl);
+
+        if detail.summary.installed {
+            let inst_pill = gtk4::Label::new(Some("Installed"));
+            inst_pill.add_css_class("pill");
+            inst_pill.add_css_class("pill-installed");
+            meta_pills.append(&inst_pill);
+        }
 
         title_col.append(&title);
-        title_col.append(&subtitle);
+        title_col.append(&meta_pills);
 
         let actions_col = gtk4::Box::new(gtk4::Orientation::Vertical, 8);
         actions_col.set_valign(gtk4::Align::Center);
@@ -361,7 +388,9 @@ impl DetailPane {
             self.content_box.append(&pkgbuild_revealer);
         }
 
-        self.content_box.append(&build_flatstore_promo());
+        if self.show_promo.get() {
+            self.content_box.append(&build_flatstore_promo());
+        }
     }
 }
 
