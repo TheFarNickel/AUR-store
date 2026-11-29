@@ -89,6 +89,7 @@ pub fn build_window(app: &adw::Application) {
     let window = adw::ApplicationWindow::builder()
         .application(app)
         .title("AUR Store")
+        .icon_name("aur-store")
         .default_width(1120)
         .default_height(740)
         .content(&toolbar_view)

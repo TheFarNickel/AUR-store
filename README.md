@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/aur-store.png" width="96" height="96" alt="AUR Store Icon" />
+</p>
+
 # AUR Store
 
 Lightweight, native **GUI (GTK4 + Libadwaita)** and **TUI (Ratatui)** App Store written in Rust for **Arch Linux** (Official Repositories + AUR).
