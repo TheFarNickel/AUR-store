@@ -1,19 +1,22 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use image::{DynamicImage, RgbaImage};
 use ratatui_image::picker::{Picker, ProtocolType};
 use ratatui_image::protocol::StatefulProtocol;
 
+use crate::backend::icons::{build_local_icon_index, icon_candidates};
+
 const FLATSTORE_ICON_BYTES: &[u8] = include_bytes!("../../assets/flatstore-icon.png");
 
 pub struct TuiIconCache {
     picker: Picker,
     icon_paths: HashMap<String, PathBuf>,
-    desktop_icons: HashMap<String, String>,
     list_cache: HashMap<String, Option<StatefulProtocol>>,
     detail_cache: HashMap<String, Option<StatefulProtocol>>,
     flatstore_proto: Option<Option<StatefulProtocol>>,
+    requested_remote: HashSet<String>,
+    pending_remote: Vec<String>,
 }
 
 impl TuiIconCache {
@@ -21,11 +24,12 @@ impl TuiIconCache {
         let picker = Picker::from_query_stdio().unwrap_or_else(|_| Picker::from_fontsize((8, 16)));
         Self {
             picker,
-            icon_paths: build_icon_index(),
-            desktop_icons: build_desktop_icon_map(),
+            icon_paths: build_local_icon_index(),
             list_cache: HashMap::new(),
             detail_cache: HashMap::new(),
             flatstore_proto: None,
+            requested_remote: HashSet::new(),
+            pending_remote: Vec::new(),
         }
     }
 
@@ -48,12 +52,25 @@ impl TuiIconCache {
         }
     }
 
+    pub fn take_pending_remote(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.pending_remote)
+    }
+
+    pub fn insert_fetched_icon(&mut self, pkg_name: &str, path: PathBuf) {
+        self.icon_paths.insert(pkg_name.to_lowercase(), path);
+        self.list_cache.remove(pkg_name);
+        self.detail_cache.remove(pkg_name);
+    }
+
     pub fn get_list_protocol(&mut self, pkg_name: &str) -> Option<&mut StatefulProtocol> {
         if !self.list_cache.contains_key(pkg_name) {
             let proto = self
                 .find_icon_path(pkg_name)
                 .and_then(|p| decode_icon(&p))
                 .map(|img| self.picker.new_resize_protocol(img));
+            if proto.is_none() && self.requested_remote.insert(pkg_name.to_string()) {
+                self.pending_remote.push(pkg_name.to_string());
+            }
             self.list_cache.insert(pkg_name.to_string(), proto);
         }
         self.list_cache.get_mut(pkg_name).and_then(|o| o.as_mut())
@@ -65,14 +82,18 @@ impl TuiIconCache {
                 .find_icon_path(pkg_name)
                 .and_then(|p| decode_icon(&p))
                 .map(|img| self.picker.new_resize_protocol(img));
+            if proto.is_none() && self.requested_remote.insert(pkg_name.to_string()) {
+                self.pending_remote.push(pkg_name.to_string());
+            }
             self.detail_cache.insert(pkg_name.to_string(), proto);
         }
         self.detail_cache.get_mut(pkg_name).and_then(|o| o.as_mut())
     }
 
     fn find_icon_path(&self, pkg_name: &str) -> Option<PathBuf> {
-        for cand in icon_candidates(pkg_name, &self.desktop_icons) {
-            if let Some(p) = self.icon_paths.get(&cand) {
+        for cand in icon_candidates(pkg_name) {
+            let key = cand.to_lowercase();
+            if let Some(p) = self.icon_paths.get(&key) {
                 return Some(p.clone());
             }
             let as_path = Path::new(&cand);
@@ -82,172 +103,6 @@ impl TuiIconCache {
         }
         None
     }
-}
-
-pub fn icon_candidates(pkg_name: &str, desktop_icons: &HashMap<String, String>) -> Vec<String> {
-    let lower = pkg_name.to_lowercase();
-    let mut out = Vec::new();
-    let mut push_unique = |s: String| {
-        if !s.is_empty() && !out.contains(&s) {
-            out.push(s);
-        }
-    };
-
-    push_unique(lower.clone());
-
-    let mut stripped = lower.clone();
-    for suffix in [
-        "-bin",
-        "-git",
-        "-appimage",
-        "-nightly",
-        "-beta",
-        "-avx2",
-        "-desktop",
-        "-wayland",
-        "-gtk",
-        "-qt",
-        "-fresh",
-        "-still",
-    ] {
-        if let Some(s) = stripped.strip_suffix(suffix) {
-            stripped = s.to_string();
-            push_unique(stripped.clone());
-        }
-    }
-
-    let aliases: &[(&str, &[&str])] = &[
-        ("visual-studio-code", &["visual-studio-code", "vscode", "code"]),
-        ("code", &["visual-studio-code", "vscode", "code"]),
-        ("obs-studio", &["com.obsproject.studio", "obs", "obs-studio"]),
-        ("telegram", &["telegram", "org.telegram.desktop", "telegram-desktop"]),
-        ("zen-browser", &["zen-browser", "zen", "app.zen_browser.zen"]),
-        ("brave", &["brave-browser", "brave", "brave-desktop"]),
-        ("neovim", &["nvim", "neovim"]),
-        ("libreoffice", &["libreoffice-startcenter", "libreoffice-writer"]),
-        ("localsend", &["localsend", "org.localsend.localsend_app"]),
-        ("spotify", &["spotify", "spotify-client"]),
-        ("discord", &["discord", "com.discordapp.discord"]),
-        ("bitwarden", &["bitwarden", "com.bitwarden.desktop"]),
-        ("steam", &["steam", "steam-launcher"]),
-        ("zed", &["zed", "dev.zed.zed"]),
-        ("ghostty", &["com.mitchellh.ghostty", "ghostty"]),
-        ("alacritty", &["alacritty"]),
-        ("timeshift", &["timeshift"]),
-        ("btop", &["btop", "utilities-system-monitor"]),
-        ("fastfetch", &["utilities-terminal"]),
-    ];
-
-    for (key, vals) in aliases {
-        if lower == *key || stripped == *key {
-            for v in *vals {
-                push_unique((*v).to_string());
-            }
-        }
-    }
-
-    if let Some(icon) = desktop_icons
-        .get(&lower)
-        .or_else(|| desktop_icons.get(&stripped))
-    {
-        push_unique(icon.to_lowercase());
-    }
-
-    out
-}
-
-fn build_icon_index() -> HashMap<String, PathBuf> {
-    let mut map = HashMap::new();
-    let mut dirs = vec![
-        PathBuf::from("/usr/share/icons/Papirus/64x64/apps"),
-        PathBuf::from("/usr/share/icons/Papirus-Dark/64x64/apps"),
-        PathBuf::from("/usr/share/icons/Papirus/48x48/apps"),
-        PathBuf::from("/usr/share/icons/hicolor/128x128/apps"),
-        PathBuf::from("/usr/share/icons/hicolor/256x256/apps"),
-        PathBuf::from("/usr/share/icons/hicolor/64x64/apps"),
-        PathBuf::from("/usr/share/icons/hicolor/48x48/apps"),
-        PathBuf::from("/usr/share/icons/hicolor/scalable/apps"),
-        PathBuf::from("/usr/share/icons/breeze/apps/48"),
-        PathBuf::from("/usr/share/pixmaps"),
-    ];
-
-    if let Some(home) = std::env::var_os("HOME") {
-        let h = PathBuf::from(home);
-        dirs.insert(0, h.join(".local/share/icons/hicolor/256x256/apps"));
-        dirs.insert(1, h.join(".local/share/icons/hicolor/scalable/apps"));
-    }
-
-    for dir in dirs {
-        let Ok(entries) = std::fs::read_dir(dir) else {
-            continue;
-        };
-        for entry in entries.flatten() {
-            let path = entry.path();
-            let Some(ext) = path.extension().and_then(|e| e.to_str()) else {
-                continue;
-            };
-            if !matches!(ext.to_ascii_lowercase().as_str(), "png" | "svg") {
-                continue;
-            }
-            if let Some(stem) = path.file_stem().and_then(|s| s.to_str()) {
-                map.entry(stem.to_lowercase()).or_insert(path);
-            }
-        }
-    }
-
-    map
-}
-
-fn build_desktop_icon_map() -> HashMap<String, String> {
-    let mut map = HashMap::new();
-    let mut dirs = vec![PathBuf::from("/usr/share/applications")];
-    if let Some(home) = std::env::var_os("HOME") {
-        dirs.push(PathBuf::from(home).join(".local/share/applications"));
-    }
-
-    for dir in dirs {
-        let Ok(entries) = std::fs::read_dir(dir) else {
-            continue;
-        };
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if path.extension().and_then(|e| e.to_str()) != Some("desktop") {
-                continue;
-            }
-            let Ok(content) = std::fs::read_to_string(&path) else {
-                continue;
-            };
-            let mut in_entry = false;
-            let mut icon = None;
-            let mut name = None;
-            for line in content.lines() {
-                let line = line.trim();
-                if line.starts_with('[') {
-                    in_entry = line == "[Desktop Entry]";
-                    continue;
-                }
-                if !in_entry {
-                    continue;
-                }
-                if let Some(v) = line.strip_prefix("Icon=") {
-                    icon = Some(v.trim().to_string());
-                } else if let Some(v) = line.strip_prefix("Name=") {
-                    name = Some(v.trim().to_lowercase());
-                }
-            }
-            if let Some(icon_val) = icon {
-                if let Some(stem) = path.file_stem().and_then(|s| s.to_str()) {
-                    map.entry(stem.to_lowercase())
-                        .or_insert_with(|| icon_val.clone());
-                }
-                if let Some(n) = name {
-                    map.entry(n).or_insert(icon_val);
-                }
-            }
-        }
-    }
-
-    map
 }
 
 fn decode_icon(path: &Path) -> Option<DynamicImage> {

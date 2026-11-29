@@ -68,7 +68,7 @@ fn run_event_loop(
 
     loop {
         while let Ok(msg) = msg_rx.try_recv() {
-            handle_backend_msg(msg, &mut state, rt, &aur, &msg_tx);
+            handle_backend_msg(msg, &mut state, &mut icon_cache, rt, &aur, &msg_tx);
         }
 
         while let Ok(ev) = task_rx.try_recv() {
@@ -84,6 +84,15 @@ fn run_event_loop(
         }
 
         terminal.draw(|f| render::draw(f, &state, &mut icon_cache))?;
+
+        for pkg_name in icon_cache.take_pending_remote() {
+            let tx = msg_tx.clone();
+            rt.spawn(async move {
+                if let Some(path) = crate::backend::icons::fetch_remote_icon(&pkg_name).await {
+                    let _ = tx.send(BackendMsg::IconFetched { pkg_name, path });
+                }
+            });
+        }
 
         if event::poll(Duration::from_millis(50))? {
             if let Event::Key(key) = event::read()? {
@@ -103,6 +112,7 @@ fn run_event_loop(
 fn handle_backend_msg(
     msg: BackendMsg,
     state: &mut TuiState,
+    icon_cache: &mut TuiIconCache,
     rt: &tokio::runtime::Handle,
     aur: &Arc<AurClient>,
     msg_tx: &mpsc::UnboundedSender<BackendMsg>,
@@ -225,6 +235,9 @@ fn handle_backend_msg(
                     state.pkgbuild_text = Some(format!("Failed to fetch PKGBUILD: {e}"));
                 }
             }
+        }
+        BackendMsg::IconFetched { pkg_name, path } => {
+            icon_cache.insert_fetched_icon(&pkg_name, path);
         }
     }
 }

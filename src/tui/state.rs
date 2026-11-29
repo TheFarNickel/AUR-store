@@ -52,6 +52,10 @@ pub enum BackendMsg {
         gen_id: u64,
         result: Result<String, String>,
     },
+    IconFetched {
+        pkg_name: String,
+        path: std::path::PathBuf,
+    },
 }
 
 pub struct TuiState {

@@ -1,136 +1,9 @@
-use std::collections::HashMap;
-use std::sync::OnceLock;
-
+use gtk4::glib;
 use gtk4::prelude::*;
 
+use crate::backend::icons::{cached_icon_path, fetch_remote_icon, icon_candidates};
 use crate::model::PackageSummary;
-
-pub fn icon_candidates(pkg_name: &str) -> Vec<String> {
-    let lower = pkg_name.to_lowercase();
-    let mut out = Vec::new();
-    let mut push_unique = |s: String| {
-        if !s.is_empty() && !out.contains(&s) {
-            out.push(s);
-        }
-    };
-
-    push_unique(lower.clone());
-
-    let mut stripped = lower.clone();
-    for suffix in [
-        "-bin",
-        "-git",
-        "-appimage",
-        "-nightly",
-        "-beta",
-        "-avx2",
-        "-desktop",
-        "-wayland",
-        "-gtk",
-        "-qt",
-        "-fresh",
-        "-still",
-    ] {
-        if let Some(s) = stripped.strip_suffix(suffix) {
-            stripped = s.to_string();
-            push_unique(stripped.clone());
-        }
-    }
-
-    let aliases: &[(&str, &[&str])] = &[
-        ("visual-studio-code", &["visual-studio-code", "vscode", "code"]),
-        ("code", &["visual-studio-code", "vscode", "code"]),
-        ("obs-studio", &["com.obsproject.Studio", "obs", "obs-studio"]),
-        ("telegram", &["telegram", "org.telegram.desktop", "telegram-desktop"]),
-        ("zen-browser", &["zen-browser", "zen", "app.zen_browser.zen"]),
-        ("brave", &["brave-browser", "brave", "brave-desktop"]),
-        ("neovim", &["nvim", "neovim"]),
-        ("libreoffice", &["libreoffice-startcenter", "libreoffice-writer"]),
-        ("localsend", &["localsend", "org.localsend.localsend_app"]),
-        ("spotify", &["spotify", "spotify-client"]),
-        ("discord", &["discord", "com.discordapp.Discord"]),
-        ("bitwarden", &["bitwarden", "com.bitwarden.desktop"]),
-        ("steam", &["steam", "steam-launcher"]),
-        ("zed", &["zed", "dev.zed.Zed"]),
-        ("ghostty", &["com.mitchellh.ghostty", "ghostty"]),
-        ("alacritty", &["Alacritty", "alacritty"]),
-        ("timeshift", &["timeshift"]),
-        ("fastfetch", &["utilities-terminal"]),
-        ("btop", &["utilities-system-monitor", "btop"]),
-    ];
-
-    for (key, vals) in aliases {
-        if lower == *key || stripped == *key {
-            for v in *vals {
-                push_unique((*v).to_string());
-            }
-        }
-    }
-
-    if let Some(desktop_icon) = desktop_icon_map()
-        .get(&lower)
-        .or_else(|| desktop_icon_map().get(&stripped))
-    {
-        push_unique(desktop_icon.clone());
-    }
-
-    out
-}
-
-fn desktop_icon_map() -> &'static HashMap<String, String> {
-    static MAP: OnceLock<HashMap<String, String>> = OnceLock::new();
-    MAP.get_or_init(|| {
-        let mut map = HashMap::new();
-        let dirs = [
-            std::path::PathBuf::from("/usr/share/applications"),
-            std::env::var_os("HOME")
-                .map(|h| std::path::PathBuf::from(h).join(".local/share/applications"))
-                .unwrap_or_default(),
-        ];
-
-        for dir in dirs {
-            let Ok(entries) = std::fs::read_dir(dir) else {
-                continue;
-            };
-            for entry in entries.flatten() {
-                let path = entry.path();
-                if path.extension().and_then(|e| e.to_str()) != Some("desktop") {
-                    continue;
-                }
-                let Ok(content) = std::fs::read_to_string(&path) else {
-                    continue;
-                };
-                let mut in_entry = false;
-                let mut icon = None;
-                let mut name = None;
-                for line in content.lines() {
-                    let line = line.trim();
-                    if line.starts_with('[') {
-                        in_entry = line == "[Desktop Entry]";
-                        continue;
-                    }
-                    if !in_entry {
-                        continue;
-                    }
-                    if let Some(v) = line.strip_prefix("Icon=") {
-                        icon = Some(v.trim().to_string());
-                    } else if let Some(v) = line.strip_prefix("Name=") {
-                        name = Some(v.trim().to_lowercase());
-                    }
-                }
-                if let Some(icon_val) = icon {
-                    if let Some(stem) = path.file_stem().and_then(|s| s.to_str()) {
-                        map.entry(stem.to_lowercase()).or_insert_with(|| icon_val.clone());
-                    }
-                    if let Some(n) = name {
-                        map.entry(n).or_insert(icon_val);
-                    }
-                }
-            }
-        }
-        map
-    })
-}
+use crate::ui::runtime;
 
 pub fn resolve_icon_name(pkg_name: &str) -> Option<String> {
     let display = gtk4::gdk::Display::default()?;
@@ -151,6 +24,18 @@ pub fn build_package_icon(pkg: &PackageSummary, size: i32) -> gtk4::Widget {
         return img.upcast();
     }
 
+    let cached = cached_icon_path(&pkg.name);
+    if cached.is_file() {
+        let img = gtk4::Image::from_file(&cached);
+        img.set_pixel_size(size);
+        img.set_valign(gtk4::Align::Center);
+        return img.upcast();
+    }
+
+    let slot = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
+    slot.set_valign(gtk4::Align::Center);
+    slot.set_halign(gtk4::Align::Center);
+
     let monogram = gtk4::Label::new(Some(&pkg.monogram()));
     monogram.add_css_class(if size >= 48 {
         "pkg-monogram"
@@ -159,7 +44,32 @@ pub fn build_package_icon(pkg: &PackageSummary, size: i32) -> gtk4::Widget {
     });
     monogram.set_halign(gtk4::Align::Center);
     monogram.set_valign(gtk4::Align::Center);
-    monogram.upcast()
+    slot.append(&monogram);
+
+    let pkg_name = pkg.name.clone();
+    let slot_weak = slot.downgrade();
+    let (tx, rx) = async_channel::bounded(1);
+    runtime().spawn(async move {
+        if let Some(path) = fetch_remote_icon(&pkg_name).await {
+            let _ = tx.send(path).await;
+        }
+    });
+
+    glib::spawn_future_local(async move {
+        if let Ok(path) = rx.recv().await {
+            if let Some(container) = slot_weak.upgrade() {
+                while let Some(child) = container.first_child() {
+                    container.remove(&child);
+                }
+                let img = gtk4::Image::from_file(&path);
+                img.set_pixel_size(size);
+                img.set_valign(gtk4::Align::Center);
+                container.append(&img);
+            }
+        }
+    });
+
+    slot.upcast()
 }
 
 #[cfg(test)]
